@@ -1,0 +1,63 @@
+{
+  "hook": "order-sign",
+  "hookInstance": "e5f6a7b8-c9d0-4e1f-a2b3-c4d5e6f7a8b9",
+  "context": {
+    "userId": "Practitioner/example",
+    "patientId": "p1",
+    "draftOrders": {
+      "resourceType": "Bundle",
+      "type": "searchset",
+      "entry": [
+        {
+          "resource": {
+            "resourceType": "MedicationRequest",
+            "status": "draft",
+            "intent": "order",
+            "medicationCodeableConcept": {
+              "text": "Metformin hydrochloride 500 MG Oral Tablet",
+              "coding": [
+                {
+                  "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+                  "code": "861007",
+                  "display": "Metformin hydrochloride 500 MG Oral Tablet"
+                }
+              ]
+            },
+            "subject": {
+              "reference": "Patient/p1"
+            },
+            "id": "draft-metformin-1"
+          }
+        }
+      ]
+    }
+  },
+  "prefetch": {
+    "egfr": {
+      "resourceType": "Bundle",
+      "type": "searchset",
+      "entry": [
+        {
+          "resource": {
+            "resourceType": "Observation",
+            "status": "final",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "98979-8",
+                  "display": "Glomerular filtration rate (CKD-EPI 2021)"
+                }
+              ]
+            },
+            "effectiveDateTime": "2026-11-01",
+            "valueQuantity": {
+              "value": 27,
+              "unit": "mL/min/{1.73_m2}"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

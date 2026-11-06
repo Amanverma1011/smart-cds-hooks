@@ -1,0 +1,78 @@
+{
+  "hook": "order-sign",
+  "hookInstance": "c9e1f2a3-b4c5-4d6e-8f7a-9b0c1d2e3f4a",
+  "context": {
+    "userId": "Practitioner/example",
+    "patientId": "p1",
+    "draftOrders": {
+      "resourceType": "Bundle",
+      "type": "searchset",
+      "entry": [
+        {
+          "resource": {
+            "resourceType": "MedicationRequest",
+            "status": "draft",
+            "intent": "order",
+            "medicationCodeableConcept": {
+              "text": "Amoxicillin 875 MG Oral Tablet",
+              "coding": [
+                {
+                  "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+                  "code": "308191",
+                  "display": "Amoxicillin 875 MG Oral Tablet"
+                }
+              ]
+            },
+            "subject": {
+              "reference": "Patient/p1"
+            },
+            "id": "draft-amox-1"
+          }
+        }
+      ]
+    }
+  },
+  "prefetch": {
+    "allergies": {
+      "resourceType": "Bundle",
+      "type": "searchset",
+      "entry": [
+        {
+          "resource": {
+            "resourceType": "AllergyIntolerance",
+            "code": {
+              "text": "Penicillin G",
+              "coding": [
+                {
+                  "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+                  "code": "7980",
+                  "display": "Penicillin G"
+                }
+              ]
+            },
+            "patient": {
+              "reference": "Patient/p1"
+            },
+            "criticality": "high",
+            "reaction": [
+              {
+                "manifestation": [
+                  {
+                    "text": "Hives"
+                  }
+                ]
+              }
+            ],
+            "clinicalStatus": {
+              "coding": [
+                {
+                  "code": "active"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

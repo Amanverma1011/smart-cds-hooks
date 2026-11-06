@@ -1,0 +1,156 @@
+{
+  "hook": "patient-view",
+  "hookInstance": "7b1d3c2e-9f8a-4e6d-8c5b-1a2b3c4d5e6f",
+  "context": {
+    "userId": "Practitioner/example",
+    "patientId": "p1"
+  },
+  "prefetch": {
+    "patient": {
+      "resourceType": "Patient",
+      "id": "p1",
+      "gender": "female",
+      "birthDate": "1948-01-01",
+      "name": [
+        {
+          "given": [
+            "Asha"
+          ],
+          "family": "Rao"
+        }
+      ],
+      "identifier": [
+        {
+          "type": {
+            "coding": [
+              {
+                "code": "MR"
+              }
+            ]
+          },
+          "value": "MRN-001"
+        }
+      ]
+    },
+    "conditions": {
+      "resourceType": "Bundle",
+      "type": "searchset",
+      "entry": [
+        {
+          "resource": {
+            "resourceType": "Condition",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://hl7.org/fhir/sid/icd-10-cm",
+                  "code": "E11.9",
+                  "display": "Type 2 diabetes mellitus without complications"
+                }
+              ]
+            },
+            "clinicalStatus": {
+              "coding": [
+                {
+                  "code": "active"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "resource": {
+            "resourceType": "Condition",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://hl7.org/fhir/sid/icd-10-cm",
+                  "code": "I10",
+                  "display": "Essential (primary) hypertension"
+                }
+              ]
+            },
+            "clinicalStatus": {
+              "coding": [
+                {
+                  "code": "active"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "observations": {
+      "resourceType": "Bundle",
+      "type": "searchset",
+      "entry": [
+        {
+          "resource": {
+            "resourceType": "Observation",
+            "status": "final",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "85354-9",
+                  "display": "Blood pressure panel"
+                }
+              ]
+            },
+            "effectiveDateTime": "2026-10-20",
+            "component": [
+              {
+                "code": {
+                  "coding": [
+                    {
+                      "system": "http://loinc.org",
+                      "code": "8480-6"
+                    }
+                  ]
+                },
+                "valueQuantity": {
+                  "value": 152,
+                  "unit": "mmHg"
+                }
+              },
+              {
+                "code": {
+                  "coding": [
+                    {
+                      "system": "http://loinc.org",
+                      "code": "8462-4"
+                    }
+                  ]
+                },
+                "valueQuantity": {
+                  "value": 94,
+                  "unit": "mmHg"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "resource": {
+            "resourceType": "Observation",
+            "status": "final",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "4548-4",
+                  "display": "Hemoglobin A1c"
+                }
+              ]
+            },
+            "effectiveDateTime": "2026-01-15",
+            "valueQuantity": {
+              "value": 7.4,
+              "unit": "%"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

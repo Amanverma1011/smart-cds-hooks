@@ -1,0 +1,89 @@
+{
+  "hook": "patient-view",
+  "hookInstance": "2f2a1e7c-4c7f-4f8a-9a3d-5b2c8d1e0a11",
+  "context": {
+    "userId": "Practitioner/example",
+    "patientId": "p1"
+  },
+  "prefetch": {
+    "patient": {
+      "resourceType": "Patient",
+      "id": "p1",
+      "gender": "female",
+      "birthDate": "1948-01-01",
+      "name": [
+        {
+          "given": [
+            "Asha"
+          ],
+          "family": "Rao"
+        }
+      ],
+      "identifier": [
+        {
+          "type": {
+            "coding": [
+              {
+                "code": "MR"
+              }
+            ]
+          },
+          "value": "MRN-001"
+        }
+      ]
+    },
+    "conditions": {
+      "resourceType": "Bundle",
+      "type": "searchset",
+      "entry": [
+        {
+          "resource": {
+            "resourceType": "Condition",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://hl7.org/fhir/sid/icd-10-cm",
+                  "code": "I48.91",
+                  "display": "Unspecified atrial fibrillation"
+                }
+              ]
+            },
+            "clinicalStatus": {
+              "coding": [
+                {
+                  "code": "active"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "resource": {
+            "resourceType": "Condition",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://hl7.org/fhir/sid/icd-10-cm",
+                  "code": "I10",
+                  "display": "Essential (primary) hypertension"
+                }
+              ]
+            },
+            "clinicalStatus": {
+              "coding": [
+                {
+                  "code": "active"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "medications": {
+      "resourceType": "Bundle",
+      "type": "searchset",
+      "entry": []
+    }
+  }
+}
