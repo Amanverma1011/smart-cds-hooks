@@ -1,3 +1,8 @@
+"""Tests of the FHIR reader and paging.
+
+Created On 6 November 2026
+"""
+
 import asyncio
 
 import httpx
@@ -26,7 +31,7 @@ async def search(next_url):
 
 @pytest.mark.parametrize("next_url", [
     f"{BASE}/Condition?patient=p1&page=2",
-    f"{BASE}?_getpages=abc&_getpagesoffset=50",   # HAPI-style paging link (seen on the SMART sandbox)
+    f"{BASE}?_getpages=abc&_getpagesoffset=50",   # hapi-style paging link (seen on the smart sandbox)
 ])
 def test_follows_paging_links_on_same_server(next_url):
     assert len(asyncio.run(search(next_url))) == 2

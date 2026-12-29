@@ -1,3 +1,8 @@
+"""Tests of JWT verification.
+
+Created On 6 November 2026
+"""
+
 import time
 import uuid
 
@@ -65,6 +70,7 @@ def test_missing_token(secured):
     lambda: make_token(iss="https://attacker.test"),
     lambda: make_token(exp=int(time.time()) - 120),
     lambda: make_token(jti=None),
+    lambda: make_token(exp=int(time.time()) + 90_000),   # valid for more than a day
     lambda: make_token(OTHER_KEY),                       # signed by a key the issuer doesn't publish
     lambda: make_token(kid="unknown-kid"),
     lambda: jwt.encode({"iss": ISSUER, "aud": AUDIENCE, "exp": int(time.time()) + 60, "iat": int(time.time()),
@@ -86,6 +92,23 @@ def test_jwks_is_cached(secured, servers):
     call(secured, make_token())
     jwks_calls = [r for r in servers.requests if str(r.url).endswith("jwks.json")]
     assert len(jwks_calls) == 1
+
+
+def test_unknown_keys_do_not_flood_the_issuer(secured, servers):
+    for n in range(20):
+        assert call(secured, make_token(kid=f"made-up-{n}")).status_code == 401
+    assert len([r for r in servers.requests if str(r.url).endswith("jwks.json")]) == 1
+
+
+def test_known_keys_survive_a_short_outage_of_the_issuer(secured, servers, monkeypatch):
+    assert call(secured, make_token()).status_code == 200
+    servers.jwks = {"not": "keys"}
+    later = time.monotonic() + 900
+    monkeypatch.setattr("smartcds.security.time.monotonic", lambda: later)
+    assert call(secured, make_token()).status_code == 200
+    much_later = later + 7200
+    monkeypatch.setattr("smartcds.security.time.monotonic", lambda: much_later)
+    assert call(secured, make_token()).status_code == 401
 
 
 def test_discovery_stays_public(secured):

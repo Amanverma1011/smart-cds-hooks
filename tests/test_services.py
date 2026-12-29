@@ -1,3 +1,8 @@
+"""Tests of the clinical rules.
+
+Created On 6 November 2026
+"""
+
 import pytest
 from factories import (
     allergy,
@@ -24,7 +29,7 @@ def run(service_id, data, context=None, hook=None):
     return service.evaluate(ctx)
 
 
-# ----------------------------------------------------------------------------- CHA2DS2-VASc
+# ----------------------------------------------------------------------------- cha2ds2-vasc
 
 @pytest.mark.parametrize(("pt", "conditions", "expected"), [
     (patient(gender="male", age=50), [AF], 0),
@@ -40,7 +45,7 @@ def test_cha2ds2vasc_score(pt, conditions, expected):
 
 
 def test_no_card_without_atrial_fibrillation():
-    assert run("cha2ds2-vasc", {"patient": [patient()], "conditions": [condition("I10")]}) == []
+    assert run("cha2ds2-vasc", {"patient": [patient()], "conditions": [condition("I10")], "medications": []}) == []
 
 
 def test_high_score_without_anticoagulant_warns():
@@ -71,7 +76,7 @@ def test_stopped_anticoagulant_does_not_count():
     ("female", 50, "low stroke risk"),                 # sex only -> low
 ])
 def test_sex_adjusted_thresholds(gender, age, summary):
-    (card,) = run("cha2ds2-vasc", {"patient": [patient(gender=gender, age=age)], "conditions": [AF]})
+    (card,) = run("cha2ds2-vasc", {"patient": [patient(gender=gender, age=age)], "conditions": [AF], "medications": []})
     assert summary in card["summary"]
     assert card["indicator"] == "info"
 
@@ -79,7 +84,7 @@ def test_sex_adjusted_thresholds(gender, age, summary):
 # ----------------------------------------------------------------------------- care gaps
 
 def test_diabetes_without_hba1c_suggests_order():
-    (card,) = run("care-gaps", {"conditions": [condition("E11.9")], "observations": []})
+    (card,) = run("care-gaps", {"conditions": [condition("E11.9")], "hba1c": [], "blood_pressure": []})
     assert card["indicator"] == "warning"
     assert "HbA1c overdue" in card["summary"]
     action = card["suggestions"][0]["actions"][0]
@@ -90,24 +95,25 @@ def test_diabetes_without_hba1c_suggests_order():
 
 
 def test_old_hba1c_is_overdue():
-    data = {"conditions": [condition("E11.9")], "observations": [obs("4548-4", 7.1, "%", days_ago(200))]}
+    data = {"conditions": [condition("E11.9")], "blood_pressure": [], "hba1c": [obs("4548-4", 7.1, "%", days_ago(200))]}
     (card,) = run("care-gaps", data)
     assert "Last HbA1c: 7.1%" in card["detail"]
 
 
 def test_recent_controlled_hba1c_no_card():
-    data = {"conditions": [condition("E11.9")], "observations": [obs("4548-4", 6.8, "%", days_ago(30))]}
+    data = {"conditions": [condition("E11.9")], "blood_pressure": [], "hba1c": [obs("4548-4", 6.8, "%", days_ago(30))]}
     assert run("care-gaps", data) == []
 
 
 def test_recent_high_hba1c_warns():
-    data = {"conditions": [condition("E11.9")], "observations": [obs("4548-4", 9.6, "%", days_ago(30))]}
+    data = {"conditions": [condition("E11.9")], "blood_pressure": [], "hba1c": [obs("4548-4", 9.6, "%", days_ago(30))]}
     (card,) = run("care-gaps", data)
-    assert card["summary"] == "Diabetes: last HbA1c 9.6% is above 9%"
+    assert card["summary"] == "Diabetes: last HbA1c 9.6% is 9% or higher"
 
 
 def test_resolved_diabetes_is_ignored():
-    assert run("care-gaps", {"conditions": [condition("E11.9", clinical="resolved")], "observations": []}) == []
+    data = {"conditions": [condition("E11.9", clinical="resolved")], "hba1c": [], "blood_pressure": []}
+    assert run("care-gaps", data) == []
 
 
 @pytest.mark.parametrize(("readings", "expected"), [
@@ -119,7 +125,8 @@ def test_resolved_diabetes_is_ignored():
     ([obs("8480-6", 150, "mmHg"), obs("8462-4", 85, "mmHg")], "Hypertension: last BP 150/85 mmHg is above goal"),
 ])
 def test_blood_pressure(readings, expected):
-    cards = run("care-gaps", {"conditions": [text_condition("Essential hypertension")], "observations": readings})
+    cards = run("care-gaps", {"conditions": [text_condition("Essential hypertension")], "hba1c": [],
+                              "blood_pressure": readings})
     assert [c["summary"] for c in cards] == ([expected] if expected else [])
 
 
@@ -206,7 +213,7 @@ def test_missing_or_old_egfr_is_info():
     for data in ({"egfr": []}, {"egfr": [egfr(50, age_days=120)]}):
         (card,) = run("renal-dosing-check", data, order_sign(med("Ibuprofen 400 MG", status="draft")))
         assert card["indicator"] == "info"
-        assert "No eGFR in the last 90 days" in card["summary"]
+        assert "No usable eGFR in the last 90 days" in card["summary"]
 
 
 def test_nsaid_in_severe_ckd_warns():

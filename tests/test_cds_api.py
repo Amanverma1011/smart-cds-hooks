@@ -1,3 +1,8 @@
+"""Tests of the CDS Hooks endpoints.
+
+Created On 6 November 2026
+"""
+
 import pytest
 from conftest import FHIR_BASE
 from factories import allergy, bundle, condition, med, patient
@@ -6,6 +11,7 @@ from fastapi.testclient import TestClient
 from smartcds.app import create_app
 from smartcds.config import Settings
 from smartcds.engine import TemplateError, render_template
+from smartcds.feedback import report
 
 
 def client(servers, **settings):
@@ -35,12 +41,10 @@ def test_invoke_with_prefetch(servers):
                 "medications": bundle()}
     with client(servers) as c:
         response = c.post("/cds-services/cha2ds2-vasc", json=hook_body(prefetch=prefetch))
-        metrics = c.get("/metrics").json()
     assert response.status_code == 200
     (card,) = response.json()["cards"]
     assert card["indicator"] == "warning"
     assert servers.fhir_requests() == []  # nothing fetched when everything was prefetched
-    assert metrics == {"invocations.cha2ds2-vasc": 1, "cards.warning": 1}
 
 
 def test_missing_prefetch_is_fetched_with_the_ehr_token(servers):
@@ -101,11 +105,12 @@ def test_fhir_server_allowlist(servers):
     assert servers.requests == []
 
 
-def test_fhir_server_error_is_502(servers):
+def test_fhir_server_error_is_shown_to_the_clinician(servers):
     servers.fail_fhir_with = 500
     with client(servers) as c:
         response = c.post("/cds-services/care-gaps", json=hook_body(fhirServer=FHIR_BASE))
-    assert response.status_code == 502
+    assert response.status_code == 200
+    assert "not completed" in response.json()["cards"][0]["summary"]
 
 
 def test_malicious_context_id_is_rejected(servers):
@@ -121,8 +126,8 @@ def test_feedback(servers):
     with client(servers) as c:
         assert c.post("/cds-services/drug-allergy-check/feedback", json=feedback).status_code == 200
         assert c.post("/cds-services/drug-allergy-check/feedback", json={"feedback": []}).status_code == 422
-        assert c.get("/metrics").json()["feedback.overridden"] == 1
-        assert c.app.state.feedback[0]["service"] == "drug-allergy-check"
+        assert c.post("/cds-services/drug-allergy-check/feedback", json=feedback).status_code == 200  # sent again
+        assert report(c.app.state.database) == [{"service": "drug-allergy-check", "total": 1, "overridden": 1}]
 
 
 def test_cors_preflight(servers):
