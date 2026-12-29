@@ -10,6 +10,11 @@
 EHR vendors use for third-party apps: [CDS Hooks](https://cds-hooks.hl7.org/) and
 [SMART App Launch](https://hl7.org/fhir/smart-app-launch/).**
 
+**Live demo → https://smart-cds-hooks.onrender.com/** (API docs at `/docs`). Made-up patients only. The first visit can
+take a minute, because the free server sleeps when nobody uses it. To see the app with a test patient, open the
+[SMART launcher](https://launch.smarthealthit.org/?launch_url=https%3A%2F%2Fsmart-cds-hooks.onrender.com%2Fapp%2Flaunch&fhir_version=r4)
+and press **Launch**.
+
 - **CDS Hooks service.** When a clinician opens a chart (`patient-view`) or signs an order (`order-sign`),
   the EHR calls this service. The service returns cards such as "Allergy: amoxicillin ordered for patient
   allergic to penicillin", with one-click suggestions like removing the order.
