@@ -1,0 +1,7 @@
+*
+!smartcds
+!requirements.lock
+!pyproject.toml
+!README.md
+!LICENSE
+**/__pycache__
