@@ -1,4 +1,7 @@
-"""Server-rendered HTML for the SMART app. Every value from FHIR is HTML-escaped."""
+"""Server-rendered HTML for the SMART app. Every value from FHIR is HTML-escaped.
+
+Created On 6 November 2026
+"""
 
 from __future__ import annotations
 
@@ -36,7 +39,8 @@ margin:10px 0;background:var(--bg);border-radius:6px}.card.warning{border-color:
 .card.critical{border-color:var(--critical)}.badge{font-size:12px;text-transform:uppercase;
 letter-spacing:.04em;font-weight:600}.info .badge{color:var(--info)}.warning .badge{color:var(--warning)}
 .critical .badge{color:var(--critical)}.detail{white-space:pre-wrap;margin:6px 0 0}
-a{color:var(--accent)}code{background:var(--bg);padding:1px 5px;border-radius:4px}
+a{color:var(--accent)}.date{white-space:nowrap}
+code{overflow-wrap:anywhere;background:var(--bg);padding:1px 5px;border-radius:4px}
 header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
 """
 
@@ -53,7 +57,8 @@ def error_page(message: str) -> str:
     return page("Error", f"<h1>Something went wrong</h1><p>{escape(message)}</p><p><a href='/'>Home</a></p>")
 
 
-def home(base_url: str) -> str:
+def home(base_url: str, docs: bool) -> str:
+    docs_link = "<p><a href=\"/docs\">API docs</a></p>" if docs else ""
     discovery = f"{base_url}/cds-services"
     launch = f"{base_url}/app/launch"
     return page("SMART CDS Hooks", f"""
@@ -66,7 +71,7 @@ def home(base_url: str) -> str:
 <div class="panel"><h2>SMART app</h2>
 <p>App launch URL: <code>{escape(launch)}</code></p>
 <p>Use it from an EHR or a SMART launcher. The app shows the patient summary with live CDS cards.</p></div>
-<p><a href="/docs">API docs</a></p>""")
+{docs_link}""")
 
 
 def patient_name(patient: Resource | None) -> str:
@@ -114,7 +119,7 @@ def _render_card(card: Card) -> str:
         for link in card.get("links") or []
         if str(link.get("url", "")).startswith(("https://", "http://"))
     )
-    detail = f"<p class='detail'>{escape(card['detail'])}</p>" if card.get("detail") else ""
+    detail = f"<p class='detail'>{escape(card['detail'].replace('**', ''))}</p>" if card.get("detail") else ""
     return (
         f"<div class='card {escape(indicator)}'><span class='badge'>{escape(indicator)}</span>"
         f"<div><strong>{escape(card['summary'])}</strong></div>{detail}"
@@ -130,7 +135,7 @@ def _list(items: list[str], empty: str) -> str:
 
 def dashboard(patient: Resource, conditions: list[Resource], medications: list[Resource],
               allergies: list[Resource], observations: list[Resource], cards: list[Card],
-              fhir_server: str) -> str:
+              fhir_server: str, view: str) -> str:
     name = patient_name(patient)
     mrn = _mrn(patient)
     facts = " · ".join(
@@ -147,7 +152,8 @@ def dashboard(patient: Resource, conditions: list[Resource], medications: list[R
     for obs in sorted(observations, key=lambda o: _date(o), reverse=True):
         latest.setdefault(concept_text(obs.get("code")), obs)
     rows = "".join(
-        f"<tr><td>{escape(label)}</td><td>{escape(_observation_value(obs))}</td><td>{escape(_date(obs))}</td></tr>"
+        f"<tr><td>{escape(label)}</td><td>{escape(_observation_value(obs))}</td>"
+        f"<td class='date'>{escape(_date(obs))}</td></tr>"
         for label, obs in list(latest.items())[:15]
     ) or "<tr><td colspan='3' class='muted'>No observations</td></tr>"
 
@@ -157,12 +163,13 @@ def dashboard(patient: Resource, conditions: list[Resource], medications: list[R
 
     body = f"""
 <header><div><h1>{escape(name)}</h1><div class="muted">{facts}</div></div>
-<div class="muted">FHIR: {escape(fhir_server)} · <a href="/app/logout">Sign out</a></div></header>
+<div class="muted">FHIR: {escape(fhir_server)} 
+<form method="post" action="/app/view/{escape(view)}/logout"><button>Sign out</button></form></div></header>
 <div class="panel"><h2>Clinical decision support</h2>{card_html}</div>
 <div class="grid">
 <div class="panel"><h2>Active conditions</h2>{_list(condition_items, "None recorded")}</div>
 <div class="panel"><h2>Active medications</h2>{_list(medication_items, "None recorded")}</div>
-<div class="panel"><h2>Allergies</h2>{_list(allergy_items, "No known allergies recorded")}</div>
+<div class="panel"><h2>Allergies</h2>{_list(allergy_items, "No allergies on record. Confirm with the patient.")}</div>
 </div>
 <div class="panel"><h2>Latest observations</h2>
 <table><thead><tr><th>Observation</th><th>Value</th><th>Date</th></tr></thead><tbody>{rows}</tbody></table></div>
