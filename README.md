@@ -16,7 +16,13 @@ EHR vendors use for third-party apps: [CDS Hooks](https://cds-hooks.hl7.org/) an
 - **SMART on FHIR app.** It launches from inside the EHR with OAuth 2.0 + PKCE, reads the patient's record
   over FHIR, and shows a summary with the same decision support cards.
 
-> Demo rules on synthetic data. Not a medical device and not medical advice.
+> Not a medical device and not medical advice. The rules have not been reviewed by clinicians, and must be before any
+> use with real patients. See [Clinical limits](docs/ARCHITECTURE.md#clinical-limits).
+
+**No silent failures.** An empty answer means "checked, nothing found". If the allergy list cannot be loaded, is
+incomplete or belongs to another patient, the clinician gets a *check not completed* card.
+
+Design, failure handling and security: **[Architecture](docs/ARCHITECTURE.md)**.
 
 ```
                   ┌───────────────────────── EHR ─────────────────────────┐
@@ -42,12 +48,12 @@ EHR vendors use for third-party apps: [CDS Hooks](https://cds-hooks.hl7.org/) an
 |---|---|---|---|
 | `cha2ds2-vasc` | `patient-view` | Atrial fibrillation patients: calculates **CHA₂DS₂-VASc** (age, sex, heart failure, hypertension, diabetes, stroke/TIA, vascular disease). | **Warning** if anticoagulation is recommended (≥2 men / ≥3 women) and none is prescribed. **Info** if already on warfarin/apixaban/etc., or for lower scores. Source: [2023 ACC/AHA/ACCP/HRS AF guideline](https://www.ahajournals.org/doi/10.1161/CIR.0000000000001193) |
 | `care-gaps` | `patient-view` | Diabetes: HbA1c older than 6 months, or ≥ 9%. Hypertension: latest BP ≥ 140/90, or no BP in 12 months. | **Warning** with a one-click **"Order HbA1c"** suggestion (draft `ServiceRequest`). Sources: ADA Standards of Care, ACC/AHA BP guideline |
-| `drug-allergy-check` | `order-sign` | Each drafted `MedicationRequest` against active, non-refuted allergies: same drug (RxNorm), same class (penicillins, cephalosporins, NSAIDs), penicillin → cephalosporin cross-reactivity. | **Critical** for a same-class match, **warning** for cross-reactivity. Includes a **"Remove order"** suggestion (`delete` action) and override reasons |
+| `drug-allergy-check` | `order-sign` | Each drafted `MedicationRequest` against active, non-refuted allergies: same drug (RxNorm), same ingredient by name, same class (10 classes, from penicillins to NSAIDs), and cross-reactivity (penicillins with cephalosporins; aspirin, NSAIDs and COX-2 inhibitors). | **Critical** for a same-class match, **warning** for cross-reactivity. Includes a **"Remove order"** suggestion (`delete` action) and override reasons |
 | `renal-dosing-check` | `order-sign` | Metformin and NSAID orders against the latest eGFR (from the last 90 days). | Metformin: **critical** below 30 (contraindicated), **warning** at 30–44. NSAID: **warning** below 30. **Info** if there is no recent eGFR. Sources: FDA metformin labeling, KDIGO |
 
 How the rules handle real-world data:
-- Codes win over text. If a condition is coded in SNOMED CT or ICD-10, only the codes are used, so
-  "pulmonary hypertension" (I27) never counts as hypertension. Free-text matching is used only for uncoded records.
+- ICD-10 codes win over text, so "pulmonary hypertension" (I27) never counts as hypertension. The name decides for
+  uncoded records and for SNOMED CT codes that are not on the short built-in lists.
 - History counts where the score says it should. A resolved stroke still scores for CHA₂DS₂-VASc. Refuted
   and entered-in-error records never count.
 - Medication orders often carry product-level RxNorm codes, so drugs are matched by ingredient code or by
@@ -56,7 +62,7 @@ How the rules handle real-world data:
 ## CDS Hooks features
 
 - Discovery (`GET /cds-services`) with **prefetch templates** for every service.
-- **Prefetch with fallback.** Data the EHR prefetched is used as-is. Missing keys are fetched from
+- **Prefetch with fallback.** Data the EHR prefetched is used as-is. Missing or incomplete keys are fetched from
   `fhirServer` with the EHR's `fhirAuthorization` token (following paging links). If there is nothing to fetch
   from, the service returns **412**.
 - **JWT authentication** (CDS Hooks security model). The EHR signs a JWT, and the service verifies:
@@ -65,13 +71,13 @@ How the rules handle real-world data:
   - `aud` = the exact service URL;
   - `exp`/`iat`;
   - **`jti` replay protection**.
-- **Feedback endpoint** (`POST /cds-services/{id}/feedback`, CDS Hooks 2.0) records accepted and overridden cards.
+- **Feedback endpoint** (`POST /cds-services/{id}/feedback`, CDS Hooks 2.0) stores accepted and overridden cards. `smartcds report` shows the share per service.
 - **CORS**, so browser-based clients such as the CDS Hooks sandbox can call it.
 - **Safety**:
   - Prefetch tokens are validated as FHIR ids before they go into a URL, which blocks query injection.
   - The `fhirServer` allowlist prevents requests to arbitrary hosts (SSRF).
   - Paging links are only followed on the same server.
-  - Logs contain the service id, hook instance and card count, never patient data.
+  - Logs contain the route, service id and outcome, never patient data.
 
 ## SMART app features
 
@@ -79,7 +85,8 @@ How the rules handle real-world data:
 - Discovery via `.well-known/smart-configuration`. The app refuses servers that don't support **PKCE S256**.
 - **Authorization code flow with PKCE**, plus `state` checking (constant-time compare, single use).
 - Public client by default. Optional client secret for confidential clients.
-- Tokens are stored **server-side only**. The browser gets a random `HttpOnly`, `SameSite=Lax` session cookie.
+- Tokens are stored **server-side only** and encrypted. Each launch gets its own view and `HttpOnly` cookie, so two
+  patients in two tabs stay apart.
 - Least-privilege scopes: `patient/{Patient,Condition,Observation,MedicationRequest,AllergyIntolerance}.read`.
 - The dashboard shows conditions, medications, allergies, latest vitals and labs, and runs every `patient-view`
   CDS service on the data it already fetched.
@@ -157,78 +164,83 @@ In the [CDS Hooks sandbox](https://sandbox.cds-hooks.org/), add a CDS service wi
 `http://localhost:8000/cds-services`. Opening a patient fires `patient-view`, and prescribing a medication
 fires `order-sign`.
 
-### Docker
+### With Redis and PostgreSQL
+
+```bash
+docker compose up --build
+```
+
+### Production
+
+The image runs with `ENVIRONMENT=production` and refuses to start until the settings are safe: https, an FHIR server
+allow-list, signed calls, a session key, Redis and PostgreSQL. It lists what is missing.
 
 ```bash
 docker build -t smart-cds-hooks .
-docker run -p 8000:8000 -e PUBLIC_BASE_URL=http://localhost:8000 smart-cds-hooks
+docker run --env-file production.env smart-cds-hooks smartcds migrate
+docker run --env-file production.env -p 8000:8000 smart-cds-hooks
 ```
 
 ---
 
 ## Configuration
 
-Copy [.env.example](.env.example) to `.env`. Nothing is required for local use.
+Copy [.env.example](.env.example) to `.env`. It explains every setting. Nothing is required for local use.
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `PUBLIC_BASE_URL` | `http://localhost:8000` | Public URL. Sets the redirect URI (`/app/callback`) and the expected JWT `aud` |
-| `SMART_CLIENT_ID` | `smart-cds-demo` | OAuth client id registered with the EHR |
-| `SMART_CLIENT_SECRET` | (empty) | Only for confidential clients |
-| `SMART_SCOPES` | read-only patient scopes | Requested scopes |
-| `ALLOWED_FHIR_SERVERS` | (empty = any) | Comma-separated FHIR base URLs the app may call. **Set in production** |
-| `CDS_REQUIRE_JWT` | `false` | Require a signed JWT on every CDS call |
-| `CDS_TRUSTED_ISSUERS` | (empty) | JSON `{"issuer": "jwks-url"}` |
-| `CORS_ORIGINS` | `*` | Allowed browser origins for CDS calls |
-| `HTTP_TIMEOUT_SECONDS` | `15` | Outbound HTTP timeout |
-| `SESSION_TTL_SECONDS` | `3600` | SMART session lifetime |
+| Command | |
+|---|---|
+| `smartcds` | Start the server |
+| `smartcds migrate` | Create or update the tables |
+| `smartcds new-key` | Print a key for `SESSION_KEYS` |
+| `smartcds report` | How often each service is overridden |
+
+`/livez` and `/readyz` are for the orchestrator. Prometheus metrics are on their own port (`METRICS_PORT`).
 
 ## Project structure
 
 ```
 smartcds/
-├── app.py              FastAPI app: routers, CORS, shared HTTP client
-├── routes_cds.py       CDS Hooks: discovery, invoke, feedback, JWT check
-├── routes_app.py       SMART app: launch, callback, dashboard, logout
-├── engine.py           Prefetch template rendering and FHIR fallback
 ├── services/           The four CDS services (pure functions: data in, cards out)
+├── clinical.py         FHIR helpers: statuses, dates, observations, complete search results
 ├── terminology.py      Value sets (SNOMED/ICD-10), drug classes (RxNorm), LOINC codes
-├── clinical.py         FHIR helpers: statuses, dates, observations, value set matching
 ├── cards.py            CDS Hooks card, suggestion and link builders
-├── security.py         JWT verification with JWKS caching and jti replay protection
-├── smart.py            SMART discovery, PKCE, token exchange, server-side sessions
-├── fhir.py             Async FHIR reader with safe paging
-└── views.py            Escaped server-rendered HTML
-examples/               Ready-to-send CDS Hooks requests
-tests/                  123 tests
+├── engine.py           Collects data, runs a service, reports what could not be done
+├── fhir.py             Async FHIR reader that never returns part of a result as if it were all
+├── security.py         JWT verification with JWKS caching and replay protection
+├── smart.py            SMART discovery, PKCE, token exchange
+├── storage.py          Redis or memory; encrypted sessions
+├── feedback.py         Feedback table and report
+├── migrations/         Database changes (Alembic)
+├── observability.py    Metrics, JSON logs, request middleware
+├── routes_cds.py       CDS Hooks endpoints
+├── routes_app.py       SMART app endpoints
+├── views.py            Escaped server-rendered HTML
+├── config.py           Settings and the production safety check
+└── app.py              Puts it together
 ```
 
 ## Testing
 
 ```bash
-pytest          # 123 tests
-ruff check .
+pytest
+ruff check . && mypy
 ```
 
-The tests use a single mock transport that plays the FHIR server, the OAuth server and the EHR's JWKS
-endpoint, so the full flows run offline:
-- every clinical rule and threshold, including CHA₂DS₂-VASc scoring;
-- the CDS API: prefetch vs FHIR fallback, 412, allowlist, injection, feedback, CORS;
-- JWTs: valid RS384/ES384, plus wrong audience, untrusted issuer, expired, missing `jti`, unknown key,
-  HMAC downgrade and replay;
-- the full SMART launch: PKCE challenge/verifier match, state forgery, single-use state, XSS escaping, and the
-  token never reaching the HTML.
+Set `TEST_REDIS_URL` and `TEST_DATABASE_URL` to run the storage tests on real Redis and PostgreSQL as well (the
+database's tables are dropped).
 
-The service was also run against the public SMART Health IT FHIR server. That run caught a paging-link bug
+A mock transport plays the FHIR server, the OAuth server and the EHR's JWKS endpoint, so everything runs offline.
+`tests/test_safety.py` holds the cases where a check could wrongly look like "nothing found".
+
+An earlier version was also run against the public SMART Health IT FHIR server. That run caught a paging-link bug
 (HAPI's `?_getpages=` links), which now has a regression test.
 
 ## Limitations and roadmap
 
-- [ ] Load value sets from VSAC and drug classes from RxClass instead of the built-in demo lists
-- [ ] Redis-backed sessions and JWT replay cache for multi-instance deployments
+- [ ] Clinical review of all rules
+- [ ] Load value sets from VSAC and drug classes from RxClass instead of the built-in lists
 - [ ] `order-select` and `encounter-start` hooks, and `systemActions`
 - [ ] SMART v2 scopes (`.rs`), refresh tokens, and `id_token` / `fhirUser` validation
-- [ ] Persist feedback to a database and report override rates per rule
 
 ## Standards
 

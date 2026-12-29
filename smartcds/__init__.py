@@ -1,3 +1,6 @@
-"""SMART on FHIR app and CDS Hooks clinical decision support service."""
+"""SMART on FHIR app and CDS Hooks clinical decision support service.
 
-__version__ = "0.1.0"
+Created On 6 November 2026
+"""
+
+__version__ = "0.2.0"

@@ -1,16 +1,42 @@
-"""Drug-allergy interaction check when an order is signed (order-sign)."""
+"""Drug-allergy interaction check when an order is signed (order-sign).
+
+Created On 6 November 2026
+"""
 
 from __future__ import annotations
 
+import re
+
 from .. import terminology as vs
-from ..cards import Card, card, override_reason, source, suggestion
-from ..clinical import RXNORM, Resource, codings, concept_text, is_active, medication_concept
-from .base import CdsService, EvaluationContext
+from ..cards import Card, card, not_completed, override_reason, source, suggestion
+from ..clinical import (
+    RXNORM,
+    SNOMED,
+    Resource,
+    codings,
+    concept_text,
+    has_code,
+    ingredient_words,
+    is_active,
+    is_identified,
+    medication_concept,
+    searchable_text,
+)
+from .base import ALLERGIES, CdsService, EvaluationContext
 
 SOURCE = source("Drug-allergy checker (demo rules)")
-ALLERGY_CLASSES = (vs.PENICILLINS, vs.CEPHALOSPORINS, vs.NSAIDS)
-# (allergy class, ordered class) pairs with known but lower cross-reactivity.
-CROSS_REACTIVE = {(vs.PENICILLINS.name, vs.CEPHALOSPORINS.name)}
+ALLERGY_CLASSES = (
+    vs.PENICILLINS, vs.CEPHALOSPORINS, vs.CARBAPENEMS, vs.SULFONAMIDES, vs.FLUOROQUINOLONES, vs.MACROLIDES,
+    vs.TETRACYCLINES, vs.NSAIDS, vs.COXIBS, vs.ASPIRIN,
+)
+# classes with known but lower cross-reactivity, in both directions.
+CROSS_REACTIVE = {
+    frozenset({vs.PENICILLINS.name, vs.CEPHALOSPORINS.name}),
+    frozenset({vs.ASPIRIN.name, vs.NSAIDS.name}),
+    frozenset({vs.ASPIRIN.name, vs.COXIBS.name}),
+    frozenset({vs.NSAIDS.name, vs.COXIBS.name}),
+}
+NO_KNOWN_ALLERGY = frozenset({"716186003", "409137002"})  # snomed: no known allergy, no known drug allergy
 OVERRIDE_REASONS = [
     override_reason("tolerated-previously", "Patient has tolerated this drug before"),
     override_reason("benefit-outweighs-risk", "Benefit outweighs risk"),
@@ -20,6 +46,17 @@ OVERRIDE_REASONS = [
 
 def _rxnorm_codes(concept: dict) -> set[str]:
     return {str(c.get("code")) for c in codings(concept) if c.get("system") == RXNORM and c.get("code")}
+
+
+def _is_an_allergy(allergy: Resource) -> bool:
+    """False for records that say there is none, such as "No known drug allergies"."""
+    code = allergy.get("code")
+    return not has_code(code, NO_KNOWN_ALLERGY, SNOMED) and not re.match(
+        r"\s*(no known|no allerg|no drug allerg|nkd?a\b)", searchable_text(code))
+
+
+def _is_known(concept: dict) -> bool:
+    return is_identified(concept) or any(c.matches(concept) for c in ALLERGY_CLASSES)
 
 
 def _reaction_text(allergy: Resource) -> str:
@@ -36,28 +73,38 @@ class DrugAllergyService(CdsService):
     hook = "order-sign"
     title = "Drug-allergy interaction check"
     description = "Warns when a medication being signed matches, or may cross-react with, a recorded allergy."
-    prefetch = {"allergies": "AllergyIntolerance?patient={{context.patientId}}&_count=100"}
+    prefetch = {"allergies": ALLERGIES}
+
+    def applies(self, ctx: EvaluationContext) -> bool:
+        return bool(ctx.draft_orders("MedicationRequest"))
 
     def evaluate(self, ctx: EvaluationContext) -> list[Card]:
-        allergies = [a for a in ctx.get("allergies", "AllergyIntolerance") if is_active(a)]
+        allergies = [a for a in ctx.get("allergies", "AllergyIntolerance") if is_active(a) and _is_an_allergy(a)]
         if not allergies:
             return []
         cards: list[Card] = []
+        unclear = []
+        if not all(_is_known(a.get("code") or {}) for a in allergies):
+            unclear.append("A recorded allergy has no readable name.")
         for order in ctx.draft_orders("MedicationRequest"):
             drug = medication_concept(order)
             match = self._find_match(drug, allergies)
             if match:
                 cards.append(self._card(order, drug, *match))
+            elif not _is_known(drug):
+                unclear.append("An ordered medication has no readable name.")
+        if unclear:
+            cards.append(not_completed("Drug allergies", " ".join(dict.fromkeys(unclear)), SOURCE))
         return cards
 
     @staticmethod
     def _find_match(drug: dict, allergies: list[Resource]) -> tuple[Resource, str, str] | None:
         """Return (allergy, indicator, reason) for the most serious match."""
         best: tuple[Resource, str, str] | None = None
-        drug_codes = _rxnorm_codes(drug)
         for allergy in allergies:
-            allergen = allergy.get("code")
-            if drug_codes & _rxnorm_codes(allergen):
+            allergen = allergy.get("code") or {}
+            # allergies are usually coded by ingredient and orders by product, so names are compared too.
+            if _rxnorm_codes(drug) & _rxnorm_codes(allergen) or ingredient_words(drug) & ingredient_words(allergen):
                 return allergy, "critical", "same medication"
             for cls in ALLERGY_CLASSES:
                 if not cls.matches(allergen):
@@ -65,7 +112,7 @@ class DrugAllergyService(CdsService):
                 if cls.matches(drug):
                     return allergy, "critical", f"both are {cls.name}s"
                 for other in ALLERGY_CLASSES:
-                    if (cls.name, other.name) in CROSS_REACTIVE and other.matches(drug) and best is None:
+                    if frozenset({cls.name, other.name}) in CROSS_REACTIVE and other.matches(drug) and best is None:
                         best = (allergy, "warning", f"possible {cls.name}/{other.name} cross-reactivity")
         return best
 

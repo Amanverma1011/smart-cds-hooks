@@ -6,32 +6,6 @@
     "patientId": "p1"
   },
   "prefetch": {
-    "patient": {
-      "resourceType": "Patient",
-      "id": "p1",
-      "gender": "female",
-      "birthDate": "1948-01-01",
-      "name": [
-        {
-          "given": [
-            "Asha"
-          ],
-          "family": "Rao"
-        }
-      ],
-      "identifier": [
-        {
-          "type": {
-            "coding": [
-              {
-                "code": "MR"
-              }
-            ]
-          },
-          "value": "MRN-001"
-        }
-      ]
-    },
     "conditions": {
       "resourceType": "Bundle",
       "type": "searchset",
@@ -80,7 +54,33 @@
         }
       ]
     },
-    "observations": {
+    "hba1c": {
+      "resourceType": "Bundle",
+      "type": "searchset",
+      "entry": [
+        {
+          "resource": {
+            "resourceType": "Observation",
+            "status": "final",
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "4548-4",
+                  "display": "Hemoglobin A1c"
+                }
+              ]
+            },
+            "effectiveDateTime": "2026-01-15",
+            "valueQuantity": {
+              "value": 7.4,
+              "unit": "%"
+            }
+          }
+        }
+      ]
+    },
+    "blood_pressure": {
       "resourceType": "Bundle",
       "type": "searchset",
       "entry": [
@@ -128,26 +128,6 @@
                 }
               }
             ]
-          }
-        },
-        {
-          "resource": {
-            "resourceType": "Observation",
-            "status": "final",
-            "code": {
-              "coding": [
-                {
-                  "system": "http://loinc.org",
-                  "code": "4548-4",
-                  "display": "Hemoglobin A1c"
-                }
-              ]
-            },
-            "effectiveDateTime": "2026-01-15",
-            "valueQuantity": {
-              "value": 7.4,
-              "unit": "%"
-            }
           }
         }
       ]

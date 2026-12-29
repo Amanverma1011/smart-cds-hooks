@@ -1,30 +1,37 @@
-"""Kidney-function checks for metformin and NSAID orders (order-sign)."""
+"""Kidney-function checks for metformin and NSAID orders (order-sign).
+
+Created On 6 November 2026
+"""
 
 from __future__ import annotations
 
 from .. import terminology as vs
-from ..cards import Card, card, link, override_reason, source, suggestion
+from ..cards import Card, card, link, not_completed, override_reason, source, suggestion
 from ..clinical import (
     LOINC,
     Resource,
     concept_text,
     days_since,
+    is_identified,
     medication_concept,
-    numeric_value,
-    observation_time,
-    observations_with,
+    newest_value,
 )
-from .base import CdsService, EvaluationContext
+from .base import CdsService, EvaluationContext, Query
 
 FDA_METFORMIN = "https://www.fda.gov/drugs/drug-safety-and-availability/fda-drug-safety-communication-fda-revises-warnings-regarding-use-diabetes-medicine-metformin-certain"
 KDIGO = "https://kdigo.org/guidelines/ckd-evaluation-and-management/"
 EGFR_MAX_AGE_DAYS = 90
 
-EGFR_SEARCH = (
+EGFR_SEARCH = Query(
     "Observation?patient={{context.patientId}}&code="
     + ",".join(f"{LOINC}|{code}" for code in sorted(vs.EGFR))
-    + "&_sort=-date&_count=10"
+    + "&_sort=-date&_count=10",
+    newest_only=True,
 )
+
+
+def _is_checked(drug: dict) -> bool:
+    return any(c.matches(drug) for c in (vs.METFORMIN, vs.NSAIDS, vs.COXIBS))
 
 
 class RenalDosingService(CdsService):
@@ -34,26 +41,30 @@ class RenalDosingService(CdsService):
     description = "Uses the latest eGFR to flag metformin and NSAID orders that are contraindicated or need review."
     prefetch = {"egfr": EGFR_SEARCH}
 
-    def evaluate(self, ctx: EvaluationContext) -> list[Card]:
-        orders = [
-            o for o in ctx.draft_orders("MedicationRequest")
-            if vs.METFORMIN.matches(medication_concept(o)) or vs.NSAIDS.matches(medication_concept(o))
-        ]
-        if not orders:
-            return []
-        results = observations_with(ctx.get("egfr", "Observation"), vs.EGFR)
-        latest: Resource | None = results[0] if results else None
-        when = observation_time(latest) if latest else None
-        egfr = numeric_value(latest) if latest else None
+    def applies(self, ctx: EvaluationContext) -> bool:
+        drugs = [medication_concept(o) for o in ctx.draft_orders("MedicationRequest")]
+        return any(not is_identified(d) or _is_checked(d) for d in drugs)
 
-        if egfr is None or when is None or days_since(when, ctx.today) > EGFR_MAX_AGE_DAYS:
+    def evaluate(self, ctx: EvaluationContext) -> list[Card]:
+        orders: list[Resource] = []
+        cards: list[Card] = []
+        for order in ctx.draft_orders("MedicationRequest"):
+            drug = medication_concept(order)
+            if _is_checked(drug):
+                orders.append(order)
+            elif not is_identified(drug) and not cards:
+                cards.append(not_completed("Kidney function", "An ordered medication has no readable name."))
+        if not orders:
+            return cards
+        newest = newest_value(ctx.get("egfr", "Observation"), vs.EGFR, ctx.today)
+        if newest is None or days_since(newest[2], ctx.today) > EGFR_MAX_AGE_DAYS:
             names = ", ".join(concept_text(medication_concept(o)) for o in orders)
-            return [card(
-                f"No eGFR in the last {EGFR_MAX_AGE_DAYS} days: check kidney function before signing {names}",
+            return [*cards, card(
+                f"No usable eGFR in the last {EGFR_MAX_AGE_DAYS} days: check kidney function before signing {names}",
                 "info", source("KDIGO CKD guideline", KDIGO),
             )]
+        _, egfr, when = newest
 
-        cards = []
         for order in orders:
             drug = medication_concept(order)
             name = concept_text(drug)

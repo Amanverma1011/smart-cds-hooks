@@ -1,0 +1,36 @@
+# Local stack for development
+# Created On 29 December 2026
+
+# the whole service on one computer, for development. not a production setup: no tls, no ehr login.
+services:
+  api:
+    build: .
+    ports: ["127.0.0.1:8000:8000"]
+    environment: &env
+      ENVIRONMENT: development
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql+psycopg://cds:cds@db/cds
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+  migrate:
+    build: .
+    command: ["smartcds", "migrate"]
+    environment: *env
+    depends_on:
+      db: { condition: service_healthy }
+  redis:
+    image: redis:7-alpine
+    # noeviction: forgetting a used token early would allow it to be used again.
+    command: ["redis-server", "--save", "", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 2s, retries: 20 }
+  db:
+    image: postgres:17-alpine
+    environment: { POSTGRES_USER: cds, POSTGRES_PASSWORD: cds, POSTGRES_DB: cds }
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "cds"], interval: 2s, retries: 20 }
+    volumes: ["db:/var/lib/postgresql/data"]
+volumes:
+  db:
