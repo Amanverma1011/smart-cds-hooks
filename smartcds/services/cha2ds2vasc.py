@@ -1,4 +1,7 @@
-"""CHA2DS2-VASc stroke risk score for patients with atrial fibrillation (patient-view)."""
+"""CHA2DS2-VASc stroke risk score for patients with atrial fibrillation (patient-view).
+
+Created On 6 November 2026
+"""
 
 from __future__ import annotations
 
@@ -70,13 +73,16 @@ class Cha2ds2VascService(CdsService):
             if is_active_medication(m) and vs.ANTICOAGULANTS.matches(medication_concept(m))
         ]
         links = [link("AF guideline (2023)", GUIDELINE)]
+        age_known = age_years(patient.get("birthDate"), ctx.today) is not None
+        if not age_known:
+            detail += "\n\nDate of birth is missing: age may add up to 2 points."
 
         if anticoagulants:
             return [card(
                 f"CHA2DS2-VASc {score.points}: on anticoagulation ({anticoagulants[0]})",
                 "info", SOURCE, detail + "\n\nPatient already has an active oral anticoagulant.", links=links,
             )]
-        # Thresholds: men >= 2 / women >= 3 (i.e. >= 2 points excluding sex) -> recommended;
+        # thresholds: men >= 2 / women >= 3 (i.e. >= 2 points excluding sex) -> recommended;
         # men 1 / women 2 -> reasonable to consider.
         if score.points_without_sex >= 2:
             return [card(
@@ -85,6 +91,11 @@ class Cha2ds2VascService(CdsService):
                 detail + "\n\nAnticoagulation is recommended to reduce stroke risk unless contraindicated. "
                 "Assess bleeding risk before starting.",
                 links=links,
+            )]
+        if not age_known:
+            return [card(
+                f"CHA2DS2-VASc at least {score.points}: date of birth missing, score is incomplete",
+                "warning", SOURCE, detail, links=links,
             )]
         if score.points_without_sex == 1:
             return [card(

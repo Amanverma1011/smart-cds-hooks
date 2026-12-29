@@ -1,4 +1,7 @@
-"""Builders for CDS Hooks 2.0 cards, suggestions and links."""
+"""Builders for CDS Hooks 2.0 cards, suggestions and links.
+
+Created On 6 November 2026
+"""
 
 from __future__ import annotations
 
@@ -27,6 +30,12 @@ def suggestion(label: str, actions: list[dict[str, Any]], recommended: bool = Fa
 
 def override_reason(code: str, display: str) -> dict[str, str]:
     return {"system": OVERRIDE_SYSTEM, "code": code, "display": display}
+
+
+def not_completed(title: str, reason: str, src: dict[str, str] | None = None) -> Card:
+    """Shown when a check could not be done. Silence would read as "nothing found"."""
+    return card(f"{title}: check not completed", "warning", src or source("smart-cds-hooks"),
+                f"{reason} This is not an all-clear. Please check manually.")
 
 
 def card(
